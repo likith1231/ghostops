@@ -59,18 +59,28 @@ def _no_op(stage: str, status: str, data: dict) -> None:
 # Helpers
 # ---------------------------------------------------------------------------
 def _safe_json_loads(text: str) -> dict:
-    """Try to parse *text* as JSON.  Strip markdown code fences if present."""
+    """Parse an agent's JSON answer, tolerating code fences and prose around it.
+
+    Smaller models (e.g. Haiku) often add notes after the JSON block; the first
+    JSON object in the text is the answer.
+    """
     cleaned = text.strip()
-    if cleaned.startswith("```"):
-        # Remove leading ```json and trailing ```
-        lines = cleaned.splitlines()
-        lines = [l for l in lines if not l.strip().startswith("```")]
-        cleaned = "\n".join(lines)
     try:
         return json.loads(cleaned)
     except json.JSONDecodeError:
-        logger.warning("Failed to parse agent output as JSON — returning raw text.")
-        return {"raw": cleaned}
+        pass
+    decoder = json.JSONDecoder()
+    start = cleaned.find("{")
+    while start != -1:
+        try:
+            obj, _ = decoder.raw_decode(cleaned, start)
+            if isinstance(obj, dict):
+                return obj
+        except json.JSONDecodeError:
+            pass
+        start = cleaned.find("{", start + 1)
+    logger.warning("Failed to parse agent output as JSON — returning raw text.")
+    return {"raw": cleaned}
 
 
 # ---------------------------------------------------------------------------

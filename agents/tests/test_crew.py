@@ -142,3 +142,10 @@ def test_llm_mode_parses_each_agent_output():
     assert result["patch"]["explanation"] == "fix"
     assert result["pr_result"]["reason"] == "validation_failed"
     assert vtask.call_args.args[1] == "sample-app/math_utils.py"
+
+
+def test_safe_json_loads_ignores_notes_after_the_json_block():
+    """Smaller models (Haiku) add prose after the JSON; the JSON is still the answer."""
+    text = '```json\n{"passed": true, "summary": "PASS {x}"}\n```\n\n**Validation notes:**\n- exit code 0 {ok}'
+    assert crew._safe_json_loads(text) == {"passed": True, "summary": "PASS {x}"}
+    assert crew._safe_json_loads("no json") == {"raw": "no json"}
