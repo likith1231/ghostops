@@ -57,7 +57,7 @@ export default function CommandPalette() {
     setQuery("");
     setActive(0);
     setTimeout(() => input.current?.focus(), 30);
-    api.scenarios().then(setScenarios).catch(() => setScenarios([]));
+    api.scenarios().then((all) => setScenarios(all.filter((s) => s.id !== "b1"))).catch(() => setScenarios([]));
     api.recent(8).then(setIncidents).catch(() => setIncidents([]));
   }, [open]);
 
