@@ -23,12 +23,13 @@ def fresh_store():
         yield s
 
 
-def _fake_wait(handover=True):
-    """Stand-in for live._wait: polls once, and (optionally) lets the 'webhook' claim the run."""
+def _fake_wait(handover=True, firing=lambda: True):
+    """Stand-in for live._wait: polls once, and (optionally) lets the 'webhook' claim the run
+    once the alert is firing (Alertmanager only sends a webhook for a firing alert)."""
     def wait(predicate, timeout_s, on_poll=None):
         if on_poll:
             on_poll()
-        if handover and live._waiting_run is not None:
+        if handover and firing() and live._waiting_run is not None:
             live.claim_waiting_run()
         return predicate()
     return wait
@@ -37,6 +38,11 @@ def _fake_wait(handover=True):
 def _leak_env(leaked=0, alerts=("firing",), handover=True):
     calls = {"get": [], "restart": 0}
     alert_iter = iter(list(alerts) + [alerts[-1]] * 50)
+    last = {"alert": "inactive"}
+
+    def alert_state():
+        last["alert"] = next(alert_iter)
+        return last["alert"]
 
     def pod_get(pod, path):
         calls["get"].append(path)
@@ -49,10 +55,10 @@ def _leak_env(leaked=0, alerts=("firing",), handover=True):
         patch.object(live, "_pod_name", return_value="sample-app-1"),
         patch.object(live, "_pod_or_none", return_value="sample-app-2"),
         patch.object(live, "_pod_get", side_effect=pod_get),
-        patch.object(live, "alert_state", side_effect=lambda: next(alert_iter)),
+        patch.object(live, "alert_state", side_effect=alert_state),
         patch.object(live, "_prom", side_effect=lambda q: 134217728.0 if "limit" in q else 110_000_000.0),
         patch.object(live, "_restart_sample_app", side_effect=restart),
-        patch.object(live, "_wait", side_effect=_fake_wait(handover)),
+        patch.object(live, "_wait", side_effect=_fake_wait(handover, firing=lambda: last["alert"] == "firing")),
         patch.object(live.time, "sleep"),
     ]
     return calls, patches
@@ -102,6 +108,23 @@ def test_live_leak_alert_never_fires(fresh_store):
 def test_live_leak_webhook_never_arrives(fresh_store):
     run, _ = _run_leak(fresh_store, alerts=("inactive", "firing"), handover=False)
     assert run["status"] == "error" and "0.0.0.0" in run["error"]
+    assert live._waiting_run is None
+
+
+def test_webhook_before_our_poll_sees_firing_still_claims_this_run():
+    """Alertmanager can deliver the webhook before our Prometheus poll reports "firing":
+    the webhook must still hand over to the waiting run, not start a separate one."""
+    state = {"alert": "inactive"}
+    polls = []
+
+    def wait(predicate, timeout_s, on_poll=None):
+        polls.append(1)
+        if len(polls) == 1:
+            assert live.claim_waiting_run() == "run-1"  # the webhook arrives first
+        return predicate()
+
+    with patch.object(live, "_wait", side_effect=wait), patch.object(live, "_step"):
+        live._await_alert_and_webhook("run-1", state, "SampleAppHighMemory", sample=None)
     assert live._waiting_run is None
 
 

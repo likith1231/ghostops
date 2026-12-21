@@ -35,33 +35,3 @@ def _no_regression_sandbox(request, monkeypatch):
         "verify_regression_test",
         lambda *a, **k: {"path": "x", "content": "", "source": "fake", "failed_before": False, "passed_after": False, "verified": False},
     )
-
-
-_FIXTURES = os.path.join(os.path.dirname(__file__), "agents", "tests", "fixtures", "buggy_sample_app")
-
-
-@pytest.fixture(scope="session")
-def _buggy_repo(tmp_path_factory):
-    """A frozen copy of the sample app *with its intentional bugs*.
-
-    The scenarios and their tests need a known-buggy app to prove a fix works. The live
-    ``sample-app/`` is what GhostOps patches, so once a fix PR is merged it stops being buggy
-    and those tests would fail for every later PR. Tests use this snapshot instead.
-    """
-    import shutil
-
-    root = tmp_path_factory.mktemp("buggy_repo")
-    app = root / "sample-app"
-    app.mkdir()
-    for name in os.listdir(_FIXTURES):
-        shutil.copy(os.path.join(_FIXTURES, name), app / name.removesuffix(".fixture"))
-    return root
-
-
-@pytest.fixture(autouse=True)
-def _scenarios_use_buggy_snapshot(_buggy_repo, monkeypatch):
-    try:
-        from agents import scenarios
-    except Exception:  # noqa: BLE001
-        return
-    monkeypatch.setattr(scenarios, "ROOT", _buggy_repo)
