@@ -141,9 +141,34 @@ def _wait(predicate, timeout_s: float, on_poll=None) -> bool:
     return False
 
 
+def _await_alert_and_webhook(run_id: str, live: dict, alertname: str, sample) -> None:
+    """Wait for Prometheus to fire ``alertname`` and for Alertmanager's webhook to claim ``run_id``.
+
+    The run is registered as waiting *before* the alert fires: Alertmanager often delivers the
+    webhook before our own Prometheus poll sees "firing", and a webhook that finds no waiting run
+    starts a separate run, leaving this one to time out.
+    """
+    global _waiting_run
+    with _waiting_guard:
+        _waiting_run = run_id
+    claimed = lambda: _waiting_run != run_id  # noqa: E731
+    try:
+        if not _wait(lambda: live["alert"] == "firing" or claimed(), ALERT_TIMEOUT_S, on_poll=sample):
+            raise RuntimeError(f"Prometheus did not fire {alertname} within 5 minutes")
+        _step(run_id, live, step="alert_firing")
+        if not _wait(claimed, WEBHOOK_TIMEOUT_S, on_poll=sample):
+            raise RuntimeError(
+                "the alert fired but Alertmanager's webhook never reached the backend "
+                "(it must listen on 0.0.0.0:8000 so the cluster can reach it)"
+            )
+    finally:
+        with _waiting_guard:
+            if _waiting_run == run_id:
+                _waiting_run = None
+
+
 def run_live_leak(run_id: str) -> None:
     """Leak memory for real and follow the alert into the pipeline. Releases ``live_lock``."""
-    global _waiting_run
     live: dict[str, Any] = {"step": "starting", "leaked_mib": 0, "memory": [], "limit": None, "alert": "inactive"}
     started = time.monotonic()
     pod = ""
@@ -187,21 +212,8 @@ def run_live_leak(run_id: str) -> None:
 
         # 2. Wait for Prometheus to fire the alert (memory > 80% for 30 s).
         _step(run_id, live, step="waiting_alert")
-        if not _wait(lambda: live["alert"] == "firing", ALERT_TIMEOUT_S, on_poll=sample):
-            raise RuntimeError("Prometheus did not fire SampleAppHighMemory within 5 minutes")
-
         # 3. Hand over to Alertmanager: its webhook starts the pipeline on this run.
-        with _waiting_guard:
-            _waiting_run = run_id
-        _step(run_id, live, step="alert_firing")
-        handed_over = _wait(lambda: _waiting_run != run_id, WEBHOOK_TIMEOUT_S, on_poll=sample)
-        if not handed_over:
-            with _waiting_guard:
-                _waiting_run = None
-            raise RuntimeError(
-                "the alert fired but Alertmanager's webhook never reached the backend "
-                "(it must listen on 0.0.0.0:8000 so the cluster can reach it)"
-            )
+        _await_alert_and_webhook(run_id, live, "SampleAppHighMemory", sample)
     except Exception as exc:  # noqa: BLE001
         logger.error("Live run %s failed: %s", run_id, exc, exc_info=True)
         store.finish(run_id, "error", error=str(exc))
@@ -245,7 +257,6 @@ def _traffic(run_id: str, stop: threading.Event, stats: dict[str, int]) -> None:
 
 def run_live_canary(run_id: str) -> None:
     """Ship a bad release, drive real traffic, follow the real alert into remediation. Releases ``live_lock``."""
-    global _waiting_run
     from backend import canary
 
     release = f"canary-{int(time.time()) % 100000}"
@@ -280,20 +291,8 @@ def run_live_canary(run_id: str) -> None:
         # 2. Real traffic; Prometheus sees the new release failing.
         threading.Thread(target=_traffic, args=(run_id, stop, stats), daemon=True).start()
         _step(run_id, live, step="waiting_alert")
-        if not _wait(lambda: live["alert"] == "firing", ALERT_TIMEOUT_S, on_poll=sample):
-            raise RuntimeError("Prometheus did not fire SampleAppHighErrorRate within 5 minutes")
-
         # 3. Alertmanager's webhook starts the remediation on this run.
-        with _waiting_guard:
-            _waiting_run = run_id
-        _step(run_id, live, step="alert_firing")
-        if not _wait(lambda: _waiting_run != run_id, WEBHOOK_TIMEOUT_S, on_poll=sample):
-            with _waiting_guard:
-                _waiting_run = None
-            raise RuntimeError(
-                "the alert fired but Alertmanager's webhook never reached the backend "
-                "(it must listen on 0.0.0.0:8000 so the cluster can reach it)"
-            )
+        _await_alert_and_webhook(run_id, live, CANARY_ALERT, sample)
     except Exception as exc:  # noqa: BLE001
         logger.error("Live canary run %s failed: %s", run_id, exc, exc_info=True)
         stop.set()
