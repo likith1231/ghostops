@@ -162,7 +162,7 @@ User=$(id -un)
 WorkingDirectory=$REPO_DIR
 EnvironmentFile=$REPO_DIR/.env
 EnvironmentFile=/etc/ghostops/runtime.env
-Environment=GHOSTOPS_CORS_ORIGINS=https://ghostops.$DOMAIN_BASE
+Environment=GHOSTOPS_CORS_ORIGINS=https://ghostops.$DOMAIN_BASE${EXTRA_CORS_ORIGINS:+,$EXTRA_CORS_ORIGINS}
 ExecStart=$REPO_DIR/.venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 8000
 Restart=on-failure
 RestartSec=5
