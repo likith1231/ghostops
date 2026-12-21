@@ -1,0 +1,68 @@
+{
+  "bundle": {
+    "created_at": "2026-12-21T18:22:00.268494+00:00",
+    "environment": {
+      "ghostops_commit": "fc66e91d88f58c460c2cab2ebaa851d2bf3a82f9",
+      "python": "3.12.3",
+      "sandbox_image": {
+        "id": "sha256:cb31dac3f022dc4dafde1202a5bb49457e7472ae6b4d9de101f4ad4a31899567",
+        "name": "ghostops-sandbox:py3.11"
+      }
+    },
+    "format": "ghostops-evidence/v1",
+    "gates": {
+      "blast_radius": {
+        "metrics": {
+          "added": 1,
+          "files": 1,
+          "removed": 2
+        },
+        "passed": true
+      },
+      "counterfactual_replay": {
+        "recorded_requests": null,
+        "verdict": "not_applicable"
+      },
+      "fix_canary": {
+        "error_rate": 0.0,
+        "image": "ghostops-sample-app:fix-877195",
+        "memory_growth_kib_per_request": 0.2,
+        "verdict": "passed"
+      },
+      "opa_policy": "passed",
+      "regression_test": {
+        "failed_before": false,
+        "passed_after": true,
+        "path": "sample-app/test_ghostops_regression_memory.py",
+        "test_sha256": "be0f8cc3519d94b0acd7def47db7d61a48d75e0a857aa19cd829e4d7b7f2598f"
+      },
+      "sandbox": {
+        "output_sha256": "0f5664dda965085928c6814cf2d53e0615a8077c4c476b159a080b2d57a2355d",
+        "passed": true,
+        "summary": "PASS. The patch was applied in an isolated Docker container and pytest exited with code 0. All 7 collected tests passed (0 failed, 0 errors, 0 skipped) in 0.16s on Python 3.11.17 with pytest 9.1.1. The tests cover the index, health, and metrics endpoints, the leak endpoint response, memory retention (test_leak_does_not_retain_memory), the default checkout health state, and request counting by status and release. No failures or regressions were observed. Caveat: this verdict covers only the 7 tests in the suite (test_app.py), so anything outside that coverage is unverified. Within the evidence provided, the patch is cleared for promotion."
+      }
+    },
+    "incident": {
+      "alert_type": "memory_high",
+      "confidence": "0.97",
+      "root_cause": "memory_leak",
+      "run_ref": "323189135710"
+    },
+    "patch": {
+      "diff_sha256": "77c5fbac6f840b7da2202603cc0ae1456e19072bcb3a7756a6f37d11599752b6",
+      "explanation": "The /leak handler appended a new 10 MiB string to the module-level list leak_store on every call, and nothing ever released it. That unbounded retention caused the memory step-and-plateau (~24 MB to ~108 MB) that fired memory_high. The patch deletes the single leak_store.append(...) line, so the handler still returns 200 {status: ok} (test_leak_endpoint_responds still passes) but nothing accumulates, and test_leak_does_not_retain_memory passes because leak_store stays empty. leak_store itself an",
+      "file": "sample-app/app.py"
+    },
+    "risk": {
+      "decision": "auto_merge_staging",
+      "level": "low",
+      "score": 7
+    },
+    "shield": {
+      "quarantined": 0,
+      "risk": "none"
+    }
+  },
+  "key_fingerprint": "4b18fadff4e030a4",
+  "signature": "60SBRjihWlx2mEpSCdh7v7yvlyet2lMzH1J92b10Uw0/y9bQdgRRXX0vI6YLj/Ngzpxn3DWgIPpEL7nIIyCRCQ=="
+}
