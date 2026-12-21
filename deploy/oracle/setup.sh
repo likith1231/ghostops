@@ -119,13 +119,6 @@ if [ -z "$GRAFANA_PASSWORD" ]; then
   echo "$GRAFANA_PASSWORD" | sudo tee /var/lib/ghostops-grafana-password >/dev/null
   sudo chmod 600 /var/lib/ghostops-grafana-password
 fi
-# Shared secret that unlocks the LIVE buttons on the public site (give it to the people who run live demos).
-LIVE_ACCESS_KEY=${LIVE_ACCESS_KEY:-$(sudo cat /var/lib/ghostops-live-key 2>/dev/null || true)}
-if [ -z "$LIVE_ACCESS_KEY" ]; then
-  LIVE_ACCESS_KEY=$(openssl rand -hex 8)
-fi
-echo "$LIVE_ACCESS_KEY" | sudo tee /var/lib/ghostops-live-key >/dev/null
-sudo chmod 600 /var/lib/ghostops-live-key
 kubectl -n monitoring set env deploy/grafana \
   GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer GF_SECURITY_ADMIN_PASSWORD="$GRAFANA_PASSWORD" >/dev/null
 for d in prometheus alertmanager grafana jaeger; do
@@ -265,11 +258,10 @@ api-ghostops.$DOMAIN_BASE {
 
 live-ghostops.$DOMAIN_BASE {
 	# The REAL backend (Claude + GitHub token), only for the live buttons and following their runs,
-	# and only with the shared access key (?key=...). Everything else on it stays unreachable.
+	# Only these paths are reachable; everything else on it stays blocked.
 	@preflight method OPTIONS
 	@authed {
 		path /api/live/* /api/runs/* /api/status /health
-		query key=$LIVE_ACCESS_KEY
 	}
 	handle @preflight {
 		reverse_proxy 127.0.0.1:8000
@@ -278,7 +270,7 @@ live-ghostops.$DOMAIN_BASE {
 		reverse_proxy 127.0.0.1:8000
 	}
 	handle {
-		respond \"access key required\" 401
+		respond \"not found\" 404
 	}
 }"
 
@@ -287,7 +279,6 @@ cat <<EOF
 GhostOps is running:
   Website (share this): https://ghostops.$DOMAIN_BASE
   Public mock API:      https://api-ghostops.$DOMAIN_BASE/docs
-  LIVE access key:      $LIVE_ACCESS_KEY   (enter it on the website to unlock the LIVE buttons)
   Grafana dashboards:   https://grafana.$DOMAIN_BASE   (admin / $GRAFANA_PASSWORD)
   (the first visit can take ~20 s while the HTTPS certificates are issued)
 
