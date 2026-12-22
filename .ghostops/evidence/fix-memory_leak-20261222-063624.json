@@ -1,0 +1,68 @@
+{
+  "bundle": {
+    "created_at": "2026-12-22T06:36:24.000745+00:00",
+    "environment": {
+      "ghostops_commit": "53ede153cdfe58eab68295cbeaf57513ae4dbf97",
+      "python": "3.12.3",
+      "sandbox_image": {
+        "id": "sha256:c3a16af6af470b83a4fab61845b2385dddeafda3af6db8be78ee84d343f6bae7",
+        "name": "ghostops-sandbox:py3.11"
+      }
+    },
+    "format": "ghostops-evidence/v1",
+    "gates": {
+      "blast_radius": {
+        "metrics": {
+          "added": 1,
+          "files": 1,
+          "removed": 2
+        },
+        "passed": true
+      },
+      "counterfactual_replay": {
+        "recorded_requests": null,
+        "verdict": "not_applicable"
+      },
+      "fix_canary": {
+        "error_rate": 0.0,
+        "image": "ghostops-sample-app:fix-921265",
+        "memory_growth_kib_per_request": 0.4,
+        "verdict": "passed"
+      },
+      "opa_policy": "passed",
+      "regression_test": {
+        "failed_before": true,
+        "passed_after": true,
+        "path": "sample-app/test_ghostops_regression_memory.py",
+        "test_sha256": "be0f8cc3519d94b0acd7def47db7d61a48d75e0a857aa19cd829e4d7b7f2598f"
+      },
+      "sandbox": {
+        "output_sha256": "5b4aa05402711574a50bed1a325d03a613134772637af4e3c4cc06f8a9c148da",
+        "passed": true,
+        "summary": "Patch applied in an isolated Docker sandbox (Python 3.11.15, pytest 9.1.1, rootdir /workspace/sample-app). pytest collected 7 items and all 7 passed in 0.44s with exit code 0. No failures, errors, or skipped tests were reported. The verdict is PASS."
+      }
+    },
+    "incident": {
+      "alert_type": "memory_high",
+      "confidence": "0.97",
+      "root_cause": "memory_leak",
+      "run_ref": "94859ee9a91f"
+    },
+    "patch": {
+      "diff_sha256": "479946fc6275fa734f40d317d4a65cc3d95040ec90ef43b3392260fa54ffe070",
+      "explanation": "The leak comes from leak(), which appends a 10 MiB string to the module-level leak_store on every GET /leak and never removes it, so working-set memory grows about 10 MiB per request until the 128 MiB container limit is hit. The minimal fix removes the append so the handler no longer retains any allocation, and the response is unchanged. Because leak_store stays empty, the gauges in _update_metrics() and the leaked_objects field in /health correctly report zero, and test_leak_does_not_retain_mem",
+      "file": "sample-app/app.py"
+    },
+    "risk": {
+      "decision": "auto_merge_staging",
+      "level": "low",
+      "score": 0
+    },
+    "shield": {
+      "quarantined": 0,
+      "risk": "none"
+    }
+  },
+  "key_fingerprint": "90a939c9b3d81548",
+  "signature": "dysjE+iJMlI6lEqo7Jz35XA33GbzNLgs2SZz/budNvgeocwlYt3p2kk0nRawm/JNVUHjBOMS/vz07F/fNLY2AA=="
+}

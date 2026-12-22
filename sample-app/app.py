@@ -57,8 +57,7 @@ def health():
 
 @app.route("/leak")
 def leak():
-    # Intentional bug for the GhostOps demo: every call keeps 10 MiB forever.
-    leak_store.append("0" * 10 * 1024 * 1024)
+    # Do not retain per-request allocations; the 10 MiB chunk is released when the request ends.
     return jsonify(status="ok")
 
 
